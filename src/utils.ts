@@ -39,6 +39,19 @@ export function wgs84ToGcj02(lat: number, lng: number): [number, number] {
   return [lat + dLat, lng + dLng];
 }
 
+export function gcj02ToWgs84(lat: number, lng: number): [number, number] {
+  if (outOfChina(lat, lng)) return [lat, lng];
+
+  let wgsLat = lat;
+  let wgsLng = lng;
+  for (let i = 0; i < 3; i++) {
+    const [convertedLat, convertedLng] = wgs84ToGcj02(wgsLat, wgsLng);
+    wgsLat -= convertedLat - lat;
+    wgsLng -= convertedLng - lng;
+  }
+  return [wgsLat, wgsLng];
+}
+
 // ── 通用工具函数 ──────────────────────────────────────────────────────
 
 /** Haversine 公式，计算两点间球面距离（km） */
