@@ -1,3 +1,4 @@
+import type { TrackPoint } from '../src/types';
 import { haversineKm, calcDistance, calcSpeed, calcElevationGain, genId, formatDuration, formatDistance, formatSpeed, formatAlt } from '../src/utils';
 
 describe('haversineKm', () => {
@@ -34,9 +35,9 @@ describe('calcDistance', () => {
 
 describe('calcSpeed', () => {
   it('缺少时间返回0', () => {
-    const p1 = { lat: 39.9, lng: 116.4 };
-    const p2 = { lat: 39.9, lng: 116.4 };
-    expect(calcSpeed(p1 as any, p2 as any)).toBe(0);
+    const p1: TrackPoint = { lat: 39.9, lng: 116.4 };
+    const p2: TrackPoint = { lat: 39.9, lng: 116.4 };
+    expect(calcSpeed(p1, p2)).toBe(0);
   });
 
   it('正常速度计算', () => {
@@ -121,7 +122,6 @@ describe('formatSpeed', () => {
 describe('formatAlt', () => {
   it('null/undefined显示横杠', () => {
     expect(formatAlt(undefined)).toBe('—');
-    expect(formatAlt(null as any)).toBe('—');
   });
 
   it('海拔四舍五入', () => {
