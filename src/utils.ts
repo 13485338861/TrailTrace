@@ -1,9 +1,9 @@
-import type { TrackPoint } from './types';
+import type { Track, TrackPoint } from './types';
 
 // ── WGS-84 → GCJ-02 坐标转换（国测局偏移）──────────────────────────────
 const PI = Math.PI;
 const A = 6378245.0; // 长半轴
-const EE = 0.00669342162296594323; // 扁率
+const EE = 0.006693421622965943; // 扁率
 
 function outOfChina(lat: number, lng: number): boolean {
   return lng < 72.004 || lng > 137.8347 || lat < 0.8293 || lat > 55.8271;
@@ -125,7 +125,7 @@ export function formatAlt(alt: number | undefined): string {
 /** localStorage tracks */
 const TRACKS_KEY = 'trailtrace_tracks';
 
-export function loadTracks(): import('./types').Track[] {
+export function loadTracks(): Track[] {
   try {
     const raw = localStorage.getItem(TRACKS_KEY);
     return raw ? JSON.parse(raw) : [];
@@ -134,6 +134,6 @@ export function loadTracks(): import('./types').Track[] {
   }
 }
 
-export function saveTracks(tracks: import('./types').Track[]): void {
+export function saveTracks(tracks: Track[]): void {
   localStorage.setItem(TRACKS_KEY, JSON.stringify(tracks));
 }

@@ -4,7 +4,8 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Geolocation } from '@capacitor/geolocation';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
-import CachedTileLayer, { TILE_SOURCES, type TileSource } from './CachedTileLayer';
+import CachedTileLayer from './CachedTileLayer';
+import { TILE_SOURCES, type TileSource } from './tileSources';
 import type { Track, TrackPoint, RecordingMode } from './types';
 import { parseGPX, toGPX, downloadFile, readFileText } from './gpx';
 import {
@@ -32,22 +33,23 @@ const locIcon = new L.DivIcon({
 
 // useMap() removed — using mapRef instead (react-leaflet v5 context issue in Capacitor WebView)
 
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 // ── Main App ───────────────────────────────────────────────────────────────
 export default function App() {
   const [mode, setMode] = useState<RecordingMode>('idle');
   const modeRef = useRef<RecordingMode>(mode);
-  modeRef.current = mode;  // always in sync
   const [tileSource, setTileSource] = useState<TileSource>(TILE_SOURCES[0]);
   const [offlineMode, setOfflineMode] = useState(false);
   const [trackPoints, setTrackPoints] = useState<TrackPoint[]>([]);
   const trackPointsRef = useRef<TrackPoint[]>([]);
-  trackPointsRef.current = trackPoints;
   const [currentPos, setCurrentPos] = useState<[number, number] | null>(null);
   const [elapsed, setElapsed] = useState(0); // ms
   const [gpsError, setGpsError] = useState('');
-  const [tracks, setTracks] = useState<Track[]>([]);
+  const [tracks, setTracks] = useState<Track[]>(() => loadTracks());
   const [showHistory, setShowHistory] = useState(false);
-  const [historyTracks, setHistoryTracks] = useState<Track[]>([]);
   const [viewedTrack, setViewedTrack] = useState<Track | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showDownload, setShowDownload] = useState(false);
@@ -63,6 +65,14 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const logFileRef = useRef<string | null>(null);
   const mapRef = useRef<L.Map | null>(null);
+
+  useEffect(() => {
+    modeRef.current = mode;
+  }, [mode]);
+
+  useEffect(() => {
+    trackPointsRef.current = trackPoints;
+  }, [trackPoints]);
 
   // App init: fetch initial location and center map
   useEffect(() => {
@@ -82,9 +92,9 @@ export default function App() {
           const dp = tileSource.crs === 'gcj02' ? wgs84ToGcj02(pos[0], pos[1]) : pos;
           mapRef.current.setView(dp, 17);
         }
-      } catch { /* ignore */ }
+      } catch { /* ignore initial location failures */ }
     })();
-  }, []);
+  }, [tileSource.crs]);
 
   // Fly to current position during recording
   useEffect(() => {
@@ -106,11 +116,10 @@ export default function App() {
       } else {
         await Filesystem.appendFile({ path: logFileRef.current, data: entry, directory: Directory.Documents, encoding: Encoding.UTF8 });
       }
-    } catch {}
+    } catch {
+      return;
+    }
   };
-
-  // Load history on mount
-  useEffect(() => { setHistoryTracks(loadTracks()); }, []);
 
   // GPS watch (Capacitor Geolocation plugin)
   const startGps = useCallback(async () => {
@@ -164,10 +173,10 @@ export default function App() {
         }
       );
       watchId.current = id;
-    } catch (e: any) {
-      setGpsError(`GPS 初始化失败: ${e?.message ?? e}`);
+    } catch (e: unknown) {
+      setGpsError(`GPS 初始化失败: ${getErrorMessage(e)}`);
     }
-  }, [mode]);
+  }, []);
 
   const stopGps = useCallback(() => {
     if (watchId.current !== null) {
@@ -195,7 +204,17 @@ export default function App() {
       const header = `timestamp,lat,lng,alt,speed,accuracy,mode\n`;
       await Filesystem.writeFile({ path: name, data: header, directory: Directory.Documents, encoding: Encoding.UTF8 });
       logFileRef.current = name;
-    } catch {}
+    } catch {
+      return;
+    }
+  };
+
+  const addTrackToHistory = (track: Track) => {
+    setTracks(prev => {
+      const updated = [track, ...prev].slice(0, 10);
+      saveTracks(updated);
+      return updated;
+    });
   };
 
   // Start recording
@@ -207,6 +226,7 @@ export default function App() {
     lastPoint.current = null;
     await resetLog();
     writeLog(`MODE=START lat= lng= alt= speed=0`);
+    modeRef.current = 'recording';
     setMode('recording');
     startGps();
   };
@@ -214,6 +234,7 @@ export default function App() {
   // Pause
   const handlePause = () => {
     writeLog(`MODE=PAUSE lat= lng= alt= speed=0`);
+    modeRef.current = 'paused';
     setMode('paused');
     pauseOffset.current = elapsed;
     startTime.current = Date.now();
@@ -225,6 +246,7 @@ export default function App() {
     writeLog(`MODE=RESUME lat= lng= alt= speed=0`);
     pauseOffset.current = elapsed;
     startTime.current = Date.now();
+    modeRef.current = 'recording';
     setMode('recording');
     startGps();
   };
@@ -233,6 +255,7 @@ export default function App() {
   const handleStop = () => {
     stopGps();
     writeLog(`MODE=STOP lat= lng= alt= speed=0`);
+    modeRef.current = 'idle';
     setMode('idle');
     const pts = trackPointsRef.current;
     if (pts.length < 2) { setTrackPoints([]); return; }
@@ -252,10 +275,7 @@ export default function App() {
       maxAlt: alts.length ? Math.max(...alts) : undefined,
       minAlt: alts.length ? Math.min(...alts) : undefined,
     };
-    const updated = [track, ...tracks].slice(0, 10);
-    saveTracks(updated);
-    setTracks(updated);
-    setHistoryTracks(updated);
+    addTrackToHistory(track);
     setViewedTrack(track);
     setTrackPoints([]);
     setElapsed(0);
@@ -286,10 +306,7 @@ export default function App() {
         minAlt: alts.length ? Math.min(...alts) : undefined,
       };
       setViewedTrack(track);
-      const updated = [track, ...tracks].slice(0, 10);
-      saveTracks(updated);
-      setTracks(updated);
-      setHistoryTracks(updated);
+      addTrackToHistory(track);
     } catch {
       alert('GPX 解析失败');
     }
@@ -499,10 +516,10 @@ export default function App() {
             <span>历史轨迹</span>
             <button className="btn-ghost" onClick={() => setShowHistory(false)}>✕</button>
           </div>
-          {historyTracks.length === 0 && (
+          {tracks.length === 0 && (
             <div className="history-empty">暂无轨迹记录</div>
           )}
-          {historyTracks.map(t => (
+          {tracks.map(t => (
             <div key={t.id} className="history-item" onClick={() => { setViewedTrack(t); setShowHistory(false); }}>
               <div className="history-name">{t.name}</div>
               <div className="history-meta">{formatDistance(t.distance)} · {formatDuration(t.duration)}</div>
